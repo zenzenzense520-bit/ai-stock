@@ -113,6 +113,17 @@ def audit_periods(members: tuple[PeriodMember, ...], expected_size: int = 100,
     return lines
 
 
+def change_codes(members: tuple[PeriodMember, ...], period_date: str) -> tuple[str, str]:
+    """修改说明：按期次列出调入/调出代码，便于与当期公告逐项复核。"""
+    incoming = sorted(item.code for item in members
+                      if item.start == period_date and item.change_type == "+")
+    outgoing = sorted(item.code for item in members
+                      if item.start == period_date and item.change_type == "-")
+    if not incoming or len(incoming) != len(outgoing):
+        raise ValueError(f"{period_date} 调入/调出记录缺失或不平衡")
+    return ",".join(incoming), ",".join(outgoing)
+
+
 def main() -> int:
     Path("logs").mkdir(exist_ok=True)
     logging.basicConfig(filename="logs/cni_audit.log", level=logging.INFO,
@@ -124,11 +135,15 @@ def main() -> int:
                         help="目标指数的期次样本数，默认 100")
     parser.add_argument("--start", default="2024-01-01")
     parser.add_argument("--end", default="2025-12-31")
+    parser.add_argument("--show-changes", action="store_true",
+                        help="显示各期调入和调出代码，供公告逐项核对")
     args = parser.parse_args()
     try:
         members = fetch_adjustments(args.code)
         lines = audit_periods(members, expected_size=args.expected_size,
                               start=args.start, end=args.end)
+        changes = ({line[:10]: change_codes(members, line[:10]) for line in lines}
+                   if args.show_changes else {})
     except (requests.RequestException, ValueError) as exc:
         LOG.exception("国证历史调样审计失败")
         print(f"审计失败: {exc}")
@@ -137,7 +152,11 @@ def main() -> int:
     print(f"指数 {args.code} 官方历史调样表共 {len(members)} 行；以下为所选期间：")
     for line in lines:
         print(line)
-    print("仅检查调样表结构和期次样本数；公告发布时间、临时调样完整性和行情估值尚未核对。")
+        if args.show_changes:
+            incoming, outgoing = changes[line[:10]]
+            print(f"  调入: {incoming}")
+            print(f"  调出: {outgoing}")
+    print("脚本仅检查调样表结构和期次样本数；公告来源见文档，临时调样完整性和行情估值未核对。")
     return 0
 
 

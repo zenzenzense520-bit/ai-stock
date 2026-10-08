@@ -6,7 +6,7 @@ from io import BytesIO
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
-from ai_stock.cni_audit import audit_periods, parse_adjustments
+from ai_stock.cni_audit import audit_periods, change_codes, parse_adjustments
 
 
 NAMESPACE = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -45,6 +45,7 @@ class CniAuditTest(unittest.TestCase):
         self.assertEqual(audit_periods(members, expected_size=2), [
             "2024-06-17: 4 行 / 2 个期次样本 (+=1, -=1, OLD=1, 备选=1) [OK]",
         ])
+        self.assertEqual(change_codes(members, "2024-06-17"), ("000002", "000003"))
         self.assertIn("需核对", audit_periods(members, expected_size=3)[0])
 
     def test_flags_unbalanced_and_duplicate_entries(self) -> None:
@@ -55,6 +56,8 @@ class CniAuditTest(unittest.TestCase):
             ["2024-06-17", "2024-12-13", "000001", "样本甲", "金融", "+"],
         ]))
         self.assertIn("需核对", audit_periods(members, expected_size=2)[0])
+        with self.assertRaisesRegex(ValueError, "不平衡"):
+            change_codes(members, "2024-06-17")
 
     def test_rejects_non_xlsx_or_changed_header(self) -> None:
         with self.assertRaisesRegex(ValueError, "XLSX"):
